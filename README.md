@@ -11,7 +11,7 @@ Integrate search data into your AI workflow, RAG, fine-tuning, or Rust applicati
 To install in your Rust application, update Cargo.toml:
 
 ```sh
-serpapi="1.3.0"
+serpapi="1.4.0"
 ```
 
 ## Quick start
@@ -269,7 +269,7 @@ The error is `Send` and `Sync`: a search can run in `tokio::spawn`, and `?` conv
 - Async tests using Tokio
 
 ### Change log
-- Unreleased:
+- 1.4.0:
   - Client methods return `serpapi::serpapi::Error` instead of `Box<dyn std::error::Error>`. The error is `Send` and `Sync`, so a search can run in `tokio::spawn` and `?` converts it into `anyhow::Error`.
   - `Error::SerpApi { status, message }` exposes the HTTP status and the SerpApi error message, without parsing the error string.
   - This is a breaking change for code naming the error type, such as a function returning `client.search(parameter).await` as `Result<_, Box<dyn std::error::Error>>`. `?` still converts the error into `Box<dyn std::error::Error>`.
