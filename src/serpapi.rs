@@ -3,59 +3,102 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Error returned by the client.
+/// Error returned by the client, the `api_key` is removed from every error.
 ///  It is `Send` and `Sync`, so results can cross `tokio::spawn` boundaries,
 ///  and `?` converts it into `Box<dyn std::error::Error>`,
 ///  `Box<dyn std::error::Error + Send + Sync>` or `anyhow::Error`.
+///
+/// ```no_run
+/// use serpapi::serpapi::{Client, Error};
+/// use std::collections::HashMap;
+///
+/// #[tokio::main]
+/// async fn main() {
+///     let client = Client::new(HashMap::new()).unwrap();
+///     match client.search(HashMap::new()).await {
+///         Ok(results) => println!("{}", results["search_metadata"]["id"]),
+///         Err(Error::SerpApi { status: 401, .. }) => eprintln!("invalid api_key"),
+///         Err(Error::SerpApi { status, message }) => eprintln!("HTTP {}: {}", status, message),
+///         Err(Error::Http(error)) => eprintln!("network error, retry later: {}", error),
+///         Err(error) => eprintln!("{}", error),
+///     }
+/// }
+/// ```
 #[derive(Debug)]
-pub struct Error(Box<dyn std::error::Error + Send + Sync>);
-
-impl Error {
-    /// the underlying error, such as a `reqwest::Error`, to inspect with `downcast_ref`.
-    pub fn get_ref(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
-        self.0.as_ref()
-    }
+#[non_exhaustive]
+pub enum Error {
+    /// SerpApi rejected the request, such as an invalid api_key (HTTP 401)
+    ///  or an account out of searches (HTTP 429).
+    ///  `status` is the HTTP status, 200 when the error comes with a successful response.
+    ///  `message` is the SerpApi `error`, or the response body when it is not JSON.
+    SerpApi { status: u16, message: String },
+    /// the request could not be sent or the response could not be read.
+    Http(reqwest::Error),
+    /// the response is not valid JSON.
+    Json(serde_json::Error),
+    /// the image file could not be read.
+    Io(std::io::Error),
+    /// the image is larger than the Image API limit.
+    ImageTooLarge { size: u64, limit: u64 },
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
+        match self {
+            Error::SerpApi { status, message } => {
+                write!(f, "SerpApi error (HTTP {}): {}", status, message)
+            }
+            Error::Http(error) => write!(f, "{}", error),
+            Error::Json(error) => write!(f, "{}", error),
+            Error::Io(error) => write!(f, "{}", error),
+            Error::ImageTooLarge { size, limit } => write!(
+                f,
+                "image is too large: {} bytes, the Image API limit is {} bytes",
+                size, limit
+            ),
+        }
     }
 }
 
 impl std::error::Error for Error {
+    // Display already shows the wrapped error, so the chain continues with its source.
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.0.source()
+        match self {
+            Error::Http(error) => error.source(),
+            Error::Json(error) => error.source(),
+            Error::Io(error) => error.source(),
+            Error::SerpApi { .. } | Error::ImageTooLarge { .. } => None,
+        }
     }
 }
 
 impl From<reqwest::Error> for Error {
     fn from(error: reqwest::Error) -> Self {
-        Error(Box::new(error))
+        Error::Http(error)
     }
 }
 
 impl From<serde_json::Error> for Error {
     fn from(error: serde_json::Error) -> Self {
-        Error(Box::new(error))
+        Error::Json(error)
     }
 }
 
 impl From<std::io::Error> for Error {
     fn from(error: std::io::Error) -> Self {
-        Error(Box::new(error))
+        Error::Io(error)
     }
 }
 
-impl From<String> for Error {
-    fn from(message: String) -> Self {
-        Error(message.into())
-    }
-}
-
-impl From<&str> for Error {
-    fn from(message: &str) -> Self {
-        Error(message.into())
+/// the SerpApi `error` of a JSON body, or the whole body such as a proxy error page.
+fn serpapi_error(status: u16, body: &str, api_key: Option<&str>) -> Error {
+    let message = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| value["error"].as_str().map(str::to_string))
+        .unwrap_or_else(|| body.to_string());
+    Error::SerpApi {
+        status,
+        message: redact(message, api_key),
     }
 }
 
@@ -281,8 +324,11 @@ impl Client {
         let api_key = field.get("api_key").cloned();
         let results = self.post_multipart("/image", field, form).await?;
         if let Some(error) = results["error"].as_str() {
-            let message = format!("image upload failed with: {}", error);
-            return Err(redact(message, api_key.as_deref()).into());
+            let message = redact(error.to_string(), api_key.as_deref());
+            return Err(Error::SerpApi {
+                status: 200,
+                message,
+            });
         }
         Ok(results)
     }
@@ -342,8 +388,7 @@ impl Client {
         let api_key = self.api_key(&parameter);
         let (content_type, body) = self.raw(endpoint, parameter).await?;
         if content_type.starts_with("application/json") {
-            let message = format!("search failed on {} with: {}", endpoint, body);
-            return Err(redact(message, api_key.as_deref()).into());
+            return Err(serpapi_error(200, &body, api_key.as_deref()));
         }
         Ok(body)
     }
@@ -367,17 +412,15 @@ impl Client {
         let mut url = HOST.to_string();
         url.push_str(endpoint);
         let api_key = query.get("api_key").map(String::as_str);
-        self.send(endpoint, self.http.get(url).query(&query), api_key)
-            .await
+        self.send(self.http.get(url).query(&query), api_key).await
     }
 
     /// send a request and return the content type along with the body.
-    ///  a non-2xx HTTP status is reported as an error including the response body,
-    ///  which holds the SerpApi error message or a non JSON error page from a proxy.
+    ///  a non-2xx HTTP status is reported as `Error::SerpApi` with the SerpApi error message,
+    ///  or the response body when it is not JSON, such as an error page from a proxy.
     ///  the `api_key` is removed from every error, see: redact_error and redact.
     async fn send(
         &self,
-        endpoint: &str,
         request: reqwest::RequestBuilder,
         api_key: Option<&str>,
     ) -> Result<(String, String), Error> {
@@ -391,8 +434,7 @@ impl Client {
             .to_lowercase();
         let body = res.text().await.map_err(redact_error)?;
         if !status.is_success() {
-            let message = format!("{} failed with HTTP {}: {}", endpoint, status, body);
-            return Err(redact(message, api_key).into());
+            return Err(serpapi_error(status.as_u16(), &body, api_key));
         }
         Ok((content_type, body))
     }
@@ -413,7 +455,7 @@ impl Client {
         let mut url = HOST.to_string();
         url.push_str(endpoint);
         let request = self.http.post(url).multipart(form);
-        let (_content_type, body) = self.send(endpoint, request, api_key.as_deref()).await?;
+        let (_content_type, body) = self.send(request, api_key.as_deref()).await?;
         let value: serde_json::Value = serde_json::from_str(&body)?;
         Ok(value)
     }
@@ -485,11 +527,10 @@ const IMAGE_MAX_SIZE: u64 = 500 * 1024;
 /// reject an image larger than the Image API limit before uploading it.
 fn check_image_size(size: u64) -> Result<(), Error> {
     if size > IMAGE_MAX_SIZE {
-        return Err(format!(
-            "image is too large: {} bytes, the Image API limit is {} bytes",
-            size, IMAGE_MAX_SIZE
-        )
-        .into());
+        return Err(Error::ImageTooLarge {
+            size,
+            limit: IMAGE_MAX_SIZE,
+        });
     }
     Ok(())
 }

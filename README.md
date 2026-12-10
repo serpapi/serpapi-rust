@@ -192,7 +192,7 @@ An in-memory image can be uploaded with `upload_image_bytes`:
 let upload = client.upload_image_bytes(image_bytes, "image.png", HashMap::new()).await?;
 ```
 
-`upload_image` returns an error when the image is rejected by the API, for instance because of an unsupported format.
+`upload_image` returns `Error::SerpApi` when the image is rejected by the API, for instance because of an unsupported format, and `Error::ImageTooLarge` above the 500 KB limit.
 
 [See Image API documentation](https://serpapi.com/image-api) · [See Google Lens image upload documentation](https://serpapi.com/google-lens-upload-an-image)
 
@@ -243,6 +243,24 @@ let account = client.account(parameter).await.expect("request");
 
 It returns your account information.
 
+### Error handling
+Every method returns `serpapi::serpapi::Error`, the `api_key` is removed from every error.
+`Error::SerpApi` holds the HTTP status and the error message returned by SerpApi.
+
+```rust
+use serpapi::serpapi::Error;
+
+match client.search(parameter).await {
+    Ok(results) => println!("{}", results["search_metadata"]["id"]),
+    Err(Error::SerpApi { status: 401, .. }) => eprintln!("invalid api_key"),
+    Err(Error::SerpApi { status, message }) => eprintln!("HTTP {}: {}", status, message),
+    Err(Error::Http(error)) => eprintln!("network error, retry later: {}", error),
+    Err(error) => eprintln!("{}", error),
+}
+```
+
+The error is `Send` and `Sync`: a search can run in `tokio::spawn`, and `?` converts it into `Box<dyn std::error::Error>` or `anyhow::Error`.
+
 ### Technical features
 - Search results as JSON with `search`, Markdown with `md`, or raw search engine HTML with `html`
 - Image upload for Google Lens and other engines with `upload_image`
@@ -251,6 +269,10 @@ It returns your account information.
 - Async tests using Tokio
 
 ### Change log
+- Unreleased:
+  - Client methods return `serpapi::serpapi::Error` instead of `Box<dyn std::error::Error>`. The error is `Send` and `Sync`, so a search can run in `tokio::spawn` and `?` converts it into `anyhow::Error`.
+  - `Error::SerpApi { status, message }` exposes the HTTP status and the SerpApi error message, without parsing the error string.
+  - This is a breaking change for code naming the error type, such as a function returning `client.search(parameter).await` as `Result<_, Box<dyn std::error::Error>>`. `?` still converts the error into `Box<dyn std::error::Error>`.
 - 1.3.0:
   - Add Image API support with `client.upload_image(path, parameter)` and `client.upload_image_bytes(bytes, file_name, parameter)`.
   - Requests are sent over https directly instead of following the http redirect.

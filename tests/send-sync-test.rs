@@ -54,7 +54,7 @@ async fn error_converts_into_plain_box() {
 }
 
 #[tokio::test]
-async fn underlying_error_can_be_downcast() {
+async fn network_error_is_http_variant() {
     let error: Error = offline_client().search(query()).await.unwrap_err();
-    assert!(error.get_ref().downcast_ref::<reqwest::Error>().is_some());
+    assert!(matches!(error, Error::Http(_)));
 }
