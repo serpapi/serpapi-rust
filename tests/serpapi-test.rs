@@ -1,7 +1,7 @@
 //#[cfg(test)]
 #![cfg(not(target_arch = "wasm32"))]
 
-use serpapi::serpapi::Client;
+use serpapi::serpapi::{Client, Error};
 use std::collections::HashMap;
 
 fn api_key() -> String {
@@ -163,6 +163,7 @@ async fn upload_image_rejects_invalid_image() {
         )
         .await
         .expect_err("invalid image");
+    assert!(matches!(error, Error::SerpApi { status: 400, .. }));
     assert!(error.to_string().contains("HTTP 400"));
     assert!(error.to_string().contains("Invalid image format"));
 }
@@ -177,6 +178,7 @@ async fn upload_image_rejects_invalid_api_key() {
         .upload_image_bytes(PNG_1X1.to_vec(), "image.png", HashMap::new())
         .await
         .expect_err("invalid api key");
+    assert!(matches!(error, Error::SerpApi { status: 401, .. }));
     assert!(error.to_string().contains("HTTP 401"));
     assert!(error.to_string().contains("Invalid API key"));
 }
@@ -217,6 +219,7 @@ async fn upload_image_rejects_large_image() {
         .upload_image_bytes(vec![0; 501 * 1024], "image.png", HashMap::new())
         .await
         .expect_err("large image");
+    assert!(matches!(error, Error::ImageTooLarge { .. }));
     assert!(error.to_string().contains("image is too large"));
 }
 
@@ -229,6 +232,7 @@ async fn upload_image_rejects_large_file() {
     let result = client.upload_image(&path, HashMap::new()).await;
     std::fs::remove_file(&path).ok();
     let error = result.expect_err("large file");
+    assert!(matches!(error, Error::ImageTooLarge { .. }));
     assert!(error.to_string().contains("image is too large"));
 }
 
@@ -238,7 +242,7 @@ async fn upload_image_missing_file() {
     let result = client
         .upload_image("/does/not/exist.png", HashMap::new())
         .await;
-    assert!(result.is_err());
+    assert!(matches!(result, Err(Error::Io(_))));
 }
 
 // the HTTP status error must not expose the api_key (spec F13)
@@ -263,6 +267,7 @@ async fn http_error_redacts_api_key() {
             .expect_err("upload"),
     ];
     for error in errors {
+        assert!(matches!(error, Error::SerpApi { status: 401, .. }));
         let message = error.to_string();
         assert!(message.contains("HTTP 401"), "{}", message);
         assert!(message.contains("Invalid API key"), "{}", message);
