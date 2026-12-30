@@ -2,6 +2,7 @@
 //!
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::Duration;
 
 /// Error returned by the client, the `api_key` is removed from every error.
 ///  It is `Send` and `Sync`, so results can cross `tokio::spawn` boundaries,
@@ -112,21 +113,48 @@ pub struct Client {
     // search parameter like: q=coffee for google
     pub parameter: HashMap<String, String>,
     pub http: reqwest::Client,
+    base_url: String,
+    extract_timeout: Duration,
 }
 
 // https is required: a plain http request is redirected with a 301
 //  which turns the Image API multipart POST into a GET.
 const HOST: &str = "https://serpapi.com";
 
+// SerpApi gives up on a search after about 90 seconds, and the Extract engine can
+//  spend 120 seconds fetching a page: wait a little longer than each.
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(100);
+const EXTRACT_TIMEOUT: Duration = Duration::from_secs(125);
+
 impl Client {
     /// initialize a serp api client with default parameters.
     /// # Arguments
     /// * `parameter` allows to set default parameter like: api_key or engine for the client.
     pub fn new(parameter: HashMap<String, String>) -> Result<Client, Error> {
-        let http = reqwest::Client::builder().build()?;
-        let client = Client { parameter, http };
+        Client::builder(parameter).build()
+    }
 
-        Ok(client)
+    /// initialize a serp api client with another timeout or base URL.
+    /// # Arguments
+    /// * `parameter` default parameter, see: Client::new
+    ///
+    /// # Examples:
+    /// ```no_run
+    /// use serpapi::serpapi::Client;
+    /// use std::collections::HashMap;
+    /// use std::time::Duration;
+    ///
+    /// let client = Client::builder(HashMap::new())
+    ///     .timeout(Duration::from_secs(30))
+    ///     .build()
+    ///     .unwrap();
+    /// ```
+    pub fn builder(parameter: HashMap<String, String>) -> ClientBuilder {
+        ClientBuilder {
+            parameter,
+            base_url: HOST.to_string(),
+            timeout: None,
+        }
     }
 
     /// execute a search on serpapi.com
@@ -409,10 +437,17 @@ impl Client {
         parameter: HashMap<String, String>,
     ) -> Result<(String, String), Error> {
         let query = self.query(parameter);
-        let mut url = HOST.to_string();
+        let mut url = self.base_url.clone();
         url.push_str(endpoint);
         let api_key = query.get("api_key").map(String::as_str);
-        self.send(self.http.get(url).query(&query), api_key).await
+        let mut request = self.http.get(url).query(&query);
+        if query
+            .get("engine")
+            .is_some_and(|engine| engine == "extract")
+        {
+            request = request.timeout(self.extract_timeout);
+        }
+        self.send(request, api_key).await
     }
 
     /// send a request and return the content type along with the body.
@@ -452,7 +487,7 @@ impl Client {
         for (key, value) in field {
             form = form.text(key, value);
         }
-        let mut url = HOST.to_string();
+        let mut url = self.base_url.clone();
         url.push_str(endpoint);
         let request = self.http.post(url).multipart(form);
         let (_content_type, body) = self.send(request, api_key.as_deref()).await?;
@@ -482,6 +517,43 @@ impl Client {
             .get("api_key")
             .or_else(|| self.parameter.get("api_key"))
             .cloned()
+    }
+}
+
+/// Options of a `Client`, see: Client::builder
+pub struct ClientBuilder {
+    parameter: HashMap<String, String>,
+    base_url: String,
+    timeout: Option<Duration>,
+}
+
+impl ClientBuilder {
+    /// send the requests, `api_key` included, to another server such as a local test server.
+    ///  The default is https://serpapi.com
+    pub fn base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.base_url = base_url.into();
+        self
+    }
+
+    /// time limit of a whole request, from connecting to reading the last byte of the response.
+    ///  The default is 100 seconds, and 125 seconds for `engine=extract`.
+    ///  A timeout set here applies to every request, `engine=extract` included.
+    ///  A request over the limit fails with `Error::Http`, and `is_timeout()` is true.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    pub fn build(self) -> Result<Client, Error> {
+        let http = reqwest::Client::builder()
+            .timeout(self.timeout.unwrap_or(SEARCH_TIMEOUT))
+            .build()?;
+        Ok(Client {
+            parameter: self.parameter,
+            http,
+            base_url: self.base_url.trim_end_matches('/').to_string(),
+            extract_timeout: self.timeout.unwrap_or(EXTRACT_TIMEOUT),
+        })
     }
 }
 
