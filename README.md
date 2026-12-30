@@ -261,6 +261,21 @@ match client.search(parameter).await {
 
 The error is `Send` and `Sync`: a search can run in `tokio::spawn`, and `?` converts it into `Box<dyn std::error::Error>` or `anyhow::Error`.
 
+### Timeout and base URL
+A request fails after 100 seconds, or 125 seconds for `engine=extract`, so a stalled connection does not wait forever.
+The builder changes the limit, or the server the requests are sent to:
+
+```rust
+use std::time::Duration;
+
+let client = Client::builder(default)
+    .timeout(Duration::from_secs(30))
+    .base_url("http://127.0.0.1:8080") // optional, such as a local test server
+    .build()?;
+```
+
+A timeout is an `Error::Http` where `is_timeout()` is true.
+
 ### Technical features
 - Search results as JSON with `search`, Markdown with `md`, or raw search engine HTML with `html`
 - Image upload for Google Lens and other engines with `upload_image`
@@ -269,6 +284,10 @@ The error is `Send` and `Sync`: a search can run in `tokio::spawn`, and `?` conv
 - Async tests using Tokio
 
 ### Change log
+- Unreleased:
+  - Requests time out after 100 seconds, 125 seconds for `engine=extract`. They used to have no time limit.
+  - Add `Client::builder(parameter)` to set the `timeout` and the `base_url`.
+  - `Client` has a new private field, code building it as a struct literal must use `Client::new` or the builder.
 - 1.4.0:
   - Client methods return `serpapi::serpapi::Error` instead of `Box<dyn std::error::Error>`. The error is `Send` and `Sync`, so a search can run in `tokio::spawn` and `?` converts it into `anyhow::Error`.
   - `Error::SerpApi { status, message }` exposes the HTTP status and the SerpApi error message, without parsing the error string.
