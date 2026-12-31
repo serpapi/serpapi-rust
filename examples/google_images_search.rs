@@ -9,11 +9,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Read your private API Key from an environment variable.
     // Copy/paste from [https://serpapi.com/dashboard] to your shell:
     // ```bash
-    // export API_key="paste_your_private_api_key"
+    // export SERPAPI_API_KEY="paste_your_private_api_key"
     // ```
-    let api_key = match env::var_os("SERPAPI_KEY") {
+    let api_key = match env::var_os("SERPAPI_API_KEY") {
         Some(v) => v.into_string().unwrap(),
-        None => panic!("$SERPAPI_KEY environment variable is not set!"),
+        None => panic!("$SERPAPI_API_KEY environment variable is not set!"),
     };
 
     println!("let's initiliaze the client to search on google_images");

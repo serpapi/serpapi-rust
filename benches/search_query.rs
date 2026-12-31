@@ -6,7 +6,7 @@
 //! - CPU performance (JSON parsing)
 //!
 //! Usage:
-//!   export SERPAPI_KEY=your_api_key
+//!   export SERPAPI_API_KEY=your_api_key
 //!   cargo bench --bench search_query
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
 
 fn api_key() -> String {
-    std::env::var("SERPAPI_KEY").unwrap_or_else(|_| {
-        eprintln!("Warning: SERPAPI_KEY not set. Benchmarks may fail.");
+    std::env::var("SERPAPI_API_KEY").unwrap_or_else(|_| {
+        eprintln!("Warning: SERPAPI_API_KEY not set. Benchmarks may fail.");
         "".to_string()
     })
 }

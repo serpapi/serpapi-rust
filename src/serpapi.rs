@@ -40,6 +40,8 @@ pub enum Error {
     Io(std::io::Error),
     /// the image is larger than the Image API limit.
     ImageTooLarge { size: u64, limit: u64 },
+    /// a required parameter is missing or empty, the request was not sent.
+    MissingParameter { name: &'static str },
 }
 
 impl std::fmt::Display for Error {
@@ -56,6 +58,7 @@ impl std::fmt::Display for Error {
                 "image is too large: {} bytes, the Image API limit is {} bytes",
                 size, limit
             ),
+            Error::MissingParameter { name } => write!(f, "missing required parameter: {}", name),
         }
     }
 }
@@ -67,7 +70,9 @@ impl std::error::Error for Error {
             Error::Http(error) => error.source(),
             Error::Json(error) => error.source(),
             Error::Io(error) => error.source(),
-            Error::SerpApi { .. } | Error::ImageTooLarge { .. } => None,
+            Error::SerpApi { .. }
+            | Error::ImageTooLarge { .. }
+            | Error::MissingParameter { .. } => None,
         }
     }
 }
@@ -143,7 +148,7 @@ impl Client {
     /// async fn main() {
     ///  let mut default = std::collections::HashMap::<String, String>::new();
     ///  default.insert("engine".to_string(), "google".to_string());
-    ///  default.insert("api_key".to_string(), std::env::var("SERPAPI_KEY").expect("$SERPAPI_KEY is not set"));
+    ///  default.insert("api_key".to_string(), std::env::var("SERPAPI_API_KEY").expect("$SERPAPI_API_KEY is not set"));
     ///  // initialize the serpapi client
     ///  let client = Client::new(default).unwrap();
     ///  let mut parameter = HashMap::<String, String>::new();
@@ -226,6 +231,70 @@ impl Client {
             .text("/search", force_output(parameter, "html"))
             .await?;
         Ok(body)
+    }
+
+    /// Get the content of a public web page using the Extract API.
+    ///  The `engine` parameter tells SerpApi which API to run, it is always set to extract.
+    ///  see: <https://serpapi.com/extract-api>
+    /// # Arguments
+    ///  * `parameter` extract parameter, the output is always set to json.
+    ///    * `url` is required, here or in the client default: the http or https address of the page.
+    ///    * `mode` selects what is returned:
+    ///      * `scrape` (default): one page, with its text as Markdown in `markdown`,
+    ///        its title and language in `page_information`, and its links in `inline_links`.
+    ///      * `map`: the addresses found on a website, in the `urls` array.
+    ///      * `crawl`: the page and the pages it links to on the same website, in the `pages` array.
+    ///        Each extracted page costs one search credit, the unit SerpApi bills.
+    ///        `max_pages` defaults to 10 (maximum 100) and includes the starting page.
+    ///        `max_depth`, the number of links to follow in a row, defaults to 2 (maximum 3).
+    ///    * `timeout` is how long SerpApi waits for the page, in milliseconds.
+    ///      It defaults to 30000 and accepts 1000 to 120000.
+    ///
+    /// # Errors
+    ///  * `Error::MissingParameter` when `url` is missing or empty, no request is sent.
+    ///  * `Error::SerpApi` with status 400 when a parameter is invalid, such as a malformed `url`
+    ///    or a website that does not exist.
+    ///  * `Error::SerpApi` with status 503 when the page can not be extracted: it could not be fetched
+    ///    (for example, the website answered with a 403 or 500 error), it is not HTML,
+    ///    or the website closes it to robots in its robots.txt file.
+    ///
+    /// An empty page is not an `Err`: the results hold an `error` message and no `markdown`.
+    ///  In crawl mode, a page that failed holds its own `error` in the `pages` array.
+    ///  A 404 page is extracted like any other page.
+    ///
+    /// For the Markdown only, or the HTML of the page, call `md` or `html` with `engine` set to extract.
+    ///  When the page is empty, `md` returns the error message as if it was the content of the page,
+    ///  and `html` returns a blank page: use `extract` to detect an empty page.
+    ///
+    /// # Examples:
+    /// ```no_run
+    /// use std::collections::HashMap;
+    /// use serpapi::serpapi::Client;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///  let mut default = HashMap::<String, String>::new();
+    ///  default.insert("api_key".to_string(), "secret_api_key".to_string());
+    ///  let client = Client::new(default).unwrap();
+    ///  let mut parameter = HashMap::<String, String>::new();
+    ///  parameter.insert("url".to_string(), "https://example.com/".to_string());
+    ///  let results = client.extract(parameter).await.expect("request");
+    ///  match results["error"].as_str() {
+    ///      Some(error) => println!("nothing extracted: {}", error),
+    ///      None => println!("{}", results["markdown"].as_str().unwrap_or("")),
+    ///  }
+    /// }
+    /// ```
+    pub async fn extract(
+        &self,
+        mut parameter: HashMap<String, String>,
+    ) -> Result<serde_json::Value, Error> {
+        let url = parameter.get("url").or_else(|| self.parameter.get("url"));
+        if url.map_or("", String::as_str).is_empty() {
+            return Err(Error::MissingParameter { name: "url" });
+        }
+        parameter.insert("engine".to_string(), "extract".to_string());
+        self.search(force_output(parameter, "json")).await
     }
 
     /// Get location using Location API
