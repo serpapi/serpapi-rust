@@ -148,7 +148,7 @@ impl Client {
     /// async fn main() {
     ///  let mut default = std::collections::HashMap::<String, String>::new();
     ///  default.insert("engine".to_string(), "google".to_string());
-    ///  default.insert("api_key".to_string(), std::env::var("SERPAPI_KEY").expect("$SERPAPI_KEY is not set"));
+    ///  default.insert("api_key".to_string(), std::env::var("SERPAPI_API_KEY").expect("$SERPAPI_API_KEY is not set"));
     ///  // initialize the serpapi client
     ///  let client = Client::new(default).unwrap();
     ///  let mut parameter = HashMap::<String, String>::new();

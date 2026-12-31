@@ -5,9 +5,9 @@ use serpapi::serpapi::{Client, Error};
 use std::collections::HashMap;
 
 fn api_key() -> String {
-    let api_key = match std::env::var_os("SERPAPI_KEY") {
+    let api_key = match std::env::var_os("SERPAPI_API_KEY") {
         Some(v) => v.into_string().unwrap(),
-        None => panic!("$SERPAPI_KEY is not set"),
+        None => panic!("$SERPAPI_API_KEY is not set"),
     };
     api_key
 }

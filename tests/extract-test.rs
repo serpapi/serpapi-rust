@@ -1,7 +1,7 @@
 // Offline tests of the Extract API: the required url and the query sent to SerpApi.
 //
 // Every request is routed to an unreachable proxy, so no network access
-//  nor SERPAPI_KEY is required. This file is compiled as its own test binary,
+//  nor SERPAPI_API_KEY is required. This file is compiled as its own test binary,
 //  so the proxy environment does not leak into the live tests.
 #![cfg(not(target_arch = "wasm32"))]
 
