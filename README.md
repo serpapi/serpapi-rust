@@ -245,10 +245,12 @@ When there is nothing to extract, the result depends on the reason:
 | Reason | Result |
 |---|---|
 | `url` is missing or empty | `Error::MissingParameter`, no request is sent |
-| a parameter is invalid, such as a malformed `url` | `Error::SerpApi` with status 400 |
+| a parameter is invalid, such as a malformed `url` or a website that does not exist | `Error::SerpApi` with status 400 |
 | the page could not be fetched, is not HTML, or is closed to robots by the website's robots.txt file | `Error::SerpApi` with status 503 |
 | the page is empty | `Ok`, with an `error` message and no `markdown` |
 | one page of a crawl failed | `Ok`, with an `error` message in that page |
+
+A page that answers with an error, such as a 404 page, is extracted like any other page: the result is `Ok` and holds the text of the error page.
 
 `extract` always returns JSON, so any `output` parameter is ignored.
 To get only the Markdown as a `String`, call `md` with the `extract` engine. `html` works the same way and returns the HTML of the page.
@@ -260,7 +262,7 @@ parameter.insert("url".to_string(), "https://example.com/".to_string());
 let markdown = client.md(parameter).await?;
 ```
 
-`md` returns the error message of an empty page as if it was the content of the page. Use `extract` to tell them apart.
+When the page is empty, `md` returns the error message as if it was the content of the page, and `html` returns a blank page. Use `extract` to detect an empty page.
 
 > **Note:** a search page that SerpApi already supports, such as a Google search URL, returns the results of that search engine instead.
 
