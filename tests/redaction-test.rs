@@ -93,6 +93,19 @@ async fn md_error_redacts_api_key() {
 }
 
 #[tokio::test]
+async fn extract_error_redacts_api_key() {
+    let mut parameter = key_parameter();
+    parameter.insert("url".to_string(), "https://example.com/".to_string());
+    let error = client_with_key()
+        .extract(parameter)
+        .await
+        .expect_err("unreachable proxy");
+    // the request was attempted, so the error carries its URL
+    assert!(error.to_string().contains("serpapi.com/search"));
+    assert_redacted(error);
+}
+
+#[tokio::test]
 async fn location_error_redacts_api_key() {
     let error = client_with_key()
         .location(key_parameter())

@@ -97,6 +97,102 @@ async fn markdown_ignores_the_output_parameter() {
     assert!(markdown.starts_with("---\nsearch_metadata:"));
 }
 
+// the default engine is google, extract must override it
+fn extract_client() -> Client {
+    let mut default = HashMap::<String, String>::new();
+    default.insert("engine".to_string(), "google".to_string());
+    default.insert("api_key".to_string(), api_key());
+    Client::new(default).unwrap()
+}
+
+fn extract_parameter(url: &str) -> HashMap<String, String> {
+    let mut parameter = HashMap::<String, String>::new();
+    parameter.insert("url".to_string(), url.to_string());
+    parameter
+}
+
+#[tokio::test]
+async fn extract() {
+    let results = extract_client()
+        .extract(extract_parameter("https://example.com/"))
+        .await
+        .expect("request");
+    assert_eq!(results["search_metadata"]["status"], "Success");
+    assert_eq!(results["search_parameters"]["engine"], "extract");
+    assert!(results["page_information"].is_object());
+    assert!(!results["markdown"].as_str().expect("markdown").is_empty());
+}
+
+#[tokio::test]
+async fn extract_markdown_only() {
+    let mut parameter = extract_parameter("https://example.com/");
+    parameter.insert("engine".to_string(), "extract".to_string());
+    let markdown = extract_client().md(parameter).await.expect("request");
+    assert!(markdown.contains("Example Domain"));
+}
+
+#[tokio::test]
+async fn extract_map() {
+    let mut parameter = extract_parameter("https://books.toscrape.com/");
+    parameter.insert("mode".to_string(), "map".to_string());
+    let results = extract_client().extract(parameter).await.expect("request");
+    let urls = results["urls"].as_array().expect("urls");
+    assert!(!urls.is_empty());
+    assert!(urls[0]["url"].is_string());
+}
+
+#[tokio::test]
+async fn extract_crawl() {
+    let mut parameter = extract_parameter("https://books.toscrape.com/");
+    parameter.insert("mode".to_string(), "crawl".to_string());
+    parameter.insert("max_pages".to_string(), "2".to_string());
+    parameter.insert("max_depth".to_string(), "1".to_string());
+    let results = extract_client().extract(parameter).await.expect("request");
+    let pages = results["pages"].as_array().expect("pages");
+    assert!((1..=2).contains(&pages.len()));
+    assert!(pages[0]["url"].is_string());
+    assert!(!pages[0]["markdown"].as_str().expect("markdown").is_empty());
+}
+
+// an empty page is a successful search: the reason is in the results
+#[tokio::test]
+async fn extract_empty_page() {
+    let results = extract_client()
+        .extract(extract_parameter("https://www.google.com/generate_204"))
+        .await
+        .expect("request");
+    assert!(!results["error"].as_str().expect("error").is_empty());
+    assert!(results["markdown"].is_null());
+}
+
+#[tokio::test]
+async fn extract_rejects_a_page_that_is_not_html() {
+    let error = extract_client()
+        .extract(extract_parameter("https://serpapi.com/favicon.ico"))
+        .await
+        .expect_err("not html");
+    assert!(
+        matches!(error, Error::SerpApi { status: 503, .. }),
+        "{:?}",
+        error
+    );
+}
+
+#[tokio::test]
+async fn extract_rejects_an_invalid_mode() {
+    let mut parameter = extract_parameter("https://example.com/");
+    parameter.insert("mode".to_string(), "invalid".to_string());
+    let error = extract_client()
+        .extract(parameter)
+        .await
+        .expect_err("invalid mode");
+    assert!(
+        matches!(error, Error::SerpApi { status: 400, .. }),
+        "{:?}",
+        error
+    );
+}
+
 #[tokio::test]
 async fn location() {
     let default = HashMap::<String, String>::new();

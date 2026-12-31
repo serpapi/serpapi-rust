@@ -11,4 +11,7 @@
 //! Images can be uploaded with `upload_image` using the [Image API](https://serpapi.com/image-api)
 //! and searched with engines such as Google Lens.
 //!
+//! The content of any public web page is available with `extract` using the
+//! [Extract API](https://serpapi.com/extract-api).
+//!
 pub mod serpapi;

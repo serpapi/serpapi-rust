@@ -196,6 +196,76 @@ let upload = client.upload_image_bytes(image_bytes, "image.png", HashMap::new())
 
 [See Image API documentation](https://serpapi.com/image-api) · [See Google Lens image upload documentation](https://serpapi.com/google-lens-upload-an-image)
 
+### Extract API
+
+`extract` returns the content of a public web page as JSON, using the [Extract API](https://serpapi.com/extract-api).
+`url` is required. The `engine` parameter, which tells SerpApi which API to run, is always set to `extract`.
+
+```rust
+let mut default = HashMap::<String, String>::new();
+default.insert("api_key".to_string(), "your_secret_key".to_string());
+let client = Client::new(default).unwrap();
+
+let mut parameter = HashMap::<String, String>::new();
+parameter.insert("url".to_string(), "https://example.com/".to_string());
+let results = client.extract(parameter).await?;
+match results["error"].as_str() {
+    Some(error) => println!("nothing extracted: {}", error),
+    None => {
+        println!("{}", results["page_information"]["title"]);
+        println!("{}", results["markdown"].as_str().unwrap_or(""));
+    }
+}
+```
+
+The `mode` parameter selects what is returned:
+- `scrape` (default): one page, with its text as Markdown in `markdown`.
+- `map`: the addresses found on a website, in the `urls` array.
+- `crawl`: the page and the pages it links to on the same website, in the `pages` array.
+
+A crawl costs one search credit, the unit SerpApi bills, per extracted page.
+Set `max_pages` to limit the cost: it defaults to 10 (maximum 100) and includes the starting page.
+`max_depth` is the number of links to follow in a row. It defaults to 2 (maximum 3).
+
+```rust
+let mut parameter = HashMap::<String, String>::new();
+parameter.insert("url".to_string(), "https://books.toscrape.com/".to_string());
+parameter.insert("mode".to_string(), "crawl".to_string());
+parameter.insert("max_pages".to_string(), "2".to_string());
+let results = client.extract(parameter).await?;
+for page in results["pages"].as_array().into_iter().flatten() {
+    println!("{}", page["url"]);
+}
+```
+
+`timeout` is how long SerpApi waits for the page, in milliseconds. It defaults to 30000 and accepts 1000 to 120000.
+
+When there is nothing to extract, the result depends on the reason:
+
+| Reason | Result |
+|---|---|
+| `url` is missing or empty | `Error::MissingParameter`, no request is sent |
+| a parameter is invalid, such as a malformed `url` | `Error::SerpApi` with status 400 |
+| the page could not be fetched, is not HTML, or is closed to robots by the website's robots.txt file | `Error::SerpApi` with status 503 |
+| the page is empty | `Ok`, with an `error` message and no `markdown` |
+| one page of a crawl failed | `Ok`, with an `error` message in that page |
+
+`extract` always returns JSON, so any `output` parameter is ignored.
+To get only the Markdown as a `String`, call `md` with the `extract` engine. `html` works the same way and returns the HTML of the page.
+
+```rust
+let mut parameter = HashMap::<String, String>::new();
+parameter.insert("engine".to_string(), "extract".to_string());
+parameter.insert("url".to_string(), "https://example.com/".to_string());
+let markdown = client.md(parameter).await?;
+```
+
+`md` returns the error message of an empty page as if it was the content of the page. Use `extract` to tell them apart.
+
+> **Note:** a search page that SerpApi already supports, such as a Google search URL, returns the results of that search engine instead.
+
+[See Extract API documentation](https://serpapi.com/extract-api) · [See example](examples/extract.rs)
+
 ### Search Archive API
 
 ```rust
@@ -246,6 +316,7 @@ It returns your account information.
 ### Error handling
 Every method returns `serpapi::serpapi::Error`, the `api_key` is removed from every error.
 `Error::SerpApi` holds the HTTP status and the error message returned by SerpApi.
+`Error::MissingParameter` holds the name of a required parameter that is missing or empty, such as `url` for `extract`.
 
 ```rust
 use serpapi::serpapi::Error;
@@ -264,6 +335,7 @@ The error is `Send` and `Sync`: a search can run in `tokio::spawn`, and `?` conv
 ### Technical features
 - Search results as JSON with `search`, Markdown with `md`, or raw search engine HTML with `html`
 - Image upload for Google Lens and other engines with `upload_image`
+- Content of any public web page with `extract`
 - Dynamic JSON decoding using Serde JSON
 - Asyncronous HTTP request handle method using tokio and reqwest
 - Async tests using Tokio
@@ -273,6 +345,7 @@ The error is `Send` and `Sync`: a search can run in `tokio::spawn`, and `?` conv
   - Client methods return `serpapi::serpapi::Error` instead of `Box<dyn std::error::Error>`. The error is `Send` and `Sync`, so a search can run in `tokio::spawn` and `?` converts it into `anyhow::Error`.
   - `Error::SerpApi { status, message }` exposes the HTTP status and the SerpApi error message, without parsing the error string.
   - This is a breaking change for code naming the error type, such as a function returning `client.search(parameter).await` as `Result<_, Box<dyn std::error::Error>>`. `?` still converts the error into `Box<dyn std::error::Error>`.
+  - Add Extract API support with `client.extract(parameter)`. It returns `Error::MissingParameter` when `url` is missing or empty.
 - 1.3.0:
   - Add Image API support with `client.upload_image(path, parameter)` and `client.upload_image_bytes(bytes, file_name, parameter)`.
   - Requests are sent over https directly instead of following the http redirect.
