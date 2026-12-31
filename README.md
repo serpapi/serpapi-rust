@@ -246,11 +246,11 @@ When there is nothing to extract, the result depends on the reason:
 |---|---|
 | `url` is missing or empty | `Error::MissingParameter`, no request is sent |
 | a parameter is invalid, such as a malformed `url` or a website that does not exist | `Error::SerpApi` with status 400 |
-| the page could not be fetched, is not HTML, or is closed to robots by the website's robots.txt file | `Error::SerpApi` with status 503 |
+| the page could not be fetched (for example, the website answered with a 403 or 500 error), is not HTML, or is closed to robots by the website's robots.txt file | `Error::SerpApi` with status 503 |
 | the page is empty | `Ok`, with an `error` message and no `markdown` |
 | one page of a crawl failed | `Ok`, with an `error` message in that page |
 
-A page that answers with an error, such as a 404 page, is extracted like any other page: the result is `Ok` and holds the text of the error page.
+A 404 page is extracted like any other page: the result is `Ok` and holds the text of the 404 page.
 
 `extract` always returns JSON, so any `output` parameter is ignored.
 To get only the Markdown as a `String`, call `md` with the `extract` engine. `html` works the same way and returns the HTML of the page.

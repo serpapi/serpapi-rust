@@ -254,12 +254,13 @@ impl Client {
     ///  * `Error::MissingParameter` when `url` is missing or empty, no request is sent.
     ///  * `Error::SerpApi` with status 400 when a parameter is invalid, such as a malformed `url`
     ///    or a website that does not exist.
-    ///  * `Error::SerpApi` with status 503 when the page can not be extracted: it could not be fetched,
-    ///    it is not HTML, or the website closes it to robots in its robots.txt file.
+    ///  * `Error::SerpApi` with status 503 when the page can not be extracted: it could not be fetched
+    ///    (for example, the website answered with a 403 or 500 error), it is not HTML,
+    ///    or the website closes it to robots in its robots.txt file.
     ///
     /// An empty page is not an `Err`: the results hold an `error` message and no `markdown`.
     ///  In crawl mode, a page that failed holds its own `error` in the `pages` array.
-    ///  A page that answers with an error, such as a 404 page, is extracted like any other page.
+    ///  A 404 page is extracted like any other page.
     ///
     /// For the Markdown only, or the HTML of the page, call `md` or `html` with `engine` set to extract.
     ///  When the page is empty, `md` returns the error message as if it was the content of the page,
